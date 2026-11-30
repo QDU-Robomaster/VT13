@@ -16,6 +16,7 @@ depends:
 #include "CMD.hpp"
 #include "crc.hpp"
 #include "thread.hpp"
+#include "timebase.hpp"
 #include "uart.hpp"
 
 /// 帧头第 1 字节
