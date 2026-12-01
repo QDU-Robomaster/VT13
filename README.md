@@ -12,8 +12,8 @@ VT13 链路遥控解析模块：从 UART 接收 21 字节协议帧，向 CMD 输
 
 控制源默认为遥控器模式；Shift+Ctrl+Q 切到遥控器模式，Shift+Ctrl+E 切到键鼠模式。
 
-- 遥控器模式：底盘 `x` 为左摇杆 Y，`y` 为左摇杆 X，`z` 为右摇杆 X；云台 `yaw` 为右摇杆 X，`pit` 为右摇杆 Y；均归一化到 [-1, 1]；扳机按下时开火。
-- 键鼠模式：W / S、A / D 使底盘 `y`、`x` 为 ±1，`z` 为 0，按住 Shift 时底盘模式为 `BOOST`；云台 `pit` 为鼠标 Y × 1000/32768，`yaw` 为鼠标 X × 1000/32768；鼠标左键按下时开火。
+- 遥控器模式：底盘 `x` 为左摇杆 Y，`y` 为左摇杆 X，`z` 为右摇杆 X；云台 `yaw` 为右摇杆 X，`pit` 为右摇杆 Y 取反（FLU 俯仰，抬头为负）；均归一化到 [-1, 1]；扳机按下时开火。
+- 键鼠模式：W / S、A / D 使底盘 `y`、`x` 为 ±1，`z` 为 0，按住 Shift 时底盘模式为 `BOOST`；云台 `pit` 为鼠标 Y 取反 × 1000/32768，`yaw` 为鼠标 X × 1000/32768；鼠标左键按下时开火。
 
 At construction, VT13 sets the UART to 921600 bit/s, no parity, 8 data bits and 1 stop bit, and creates the thread `uart_vt13` (stack depth and priority in `Param`). Each pass the thread reads 64 bytes (read timeout 64 ms), aligns on the frame header `0xA9 0x53` with a byte-stream state machine, assembles a 21-byte frame and then sleeps for 2 ms.
 
@@ -23,8 +23,8 @@ When no valid frame arrives for more than 100 ms the link is judged offline: one
 
 The control source defaults to remote controller mode; Shift+Ctrl+Q switches to remote controller mode and Shift+Ctrl+E to keyboard and mouse mode.
 
-- Remote controller mode: chassis `x` is the left stick Y, `y` the left stick X and `z` the right stick X; gimbal `yaw` is the right stick X and `pit` the right stick Y; all are normalized to [-1, 1]; the trigger fires.
-- Keyboard and mouse mode: W / S and A / D set the chassis `y` and `x` to ±1 and `z` to 0, holding Shift sets the chassis mode to `BOOST`; gimbal `pit` is the mouse Y × 1000/32768 and `yaw` the mouse X × 1000/32768; the left mouse button fires.
+- Remote controller mode: chassis `x` is the left stick Y, `y` the left stick X and `z` the right stick X; gimbal `yaw` is the right stick X and `pit` the negated right stick Y (FLU pitch, nose-up negative); all are normalized to [-1, 1]; the trigger fires.
+- Keyboard and mouse mode: W / S and A / D set the chassis `y` and `x` to ±1 and `z` to 0, holding Shift sets the chassis mode to `BOOST`; gimbal `pit` is the negated mouse Y × 1000/32768 and `yaw` the mouse X × 1000/32768; the left mouse button fires.
 
 ## 2. 事件 / Events
 
