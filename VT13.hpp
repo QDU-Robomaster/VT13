@@ -16,6 +16,7 @@ depends:
 #include "CMD.hpp"
 #include "crc.hpp"
 #include "thread.hpp"
+#include "timebase.hpp"
 #include "uart.hpp"
 
 /// 帧头第 1 字节
@@ -606,7 +607,7 @@ class VT13
       }
       output_data.chassis.z = 0.0f;
 
-      output_data.gimbal.pit = static_cast<float>(curr_rc.y) * MOUSE_SCALER;
+      output_data.gimbal.pit = -static_cast<float>(curr_rc.y) * MOUSE_SCALER;
       output_data.gimbal.yaw = static_cast<float>(curr_rc.x) * MOUSE_SCALER;
       output_data.gimbal.rol = 0.0f;
 
@@ -636,7 +637,7 @@ class VT13
       output_data.gimbal.yaw = 2.0f *
                                (static_cast<float>(curr_rc.ch_r_x) - VT13_CH_VALUE_MID) *
                                INV_FULL_RANGE;
-      output_data.gimbal.pit = 2.0f *
+      output_data.gimbal.pit = -2.0f *
                                (static_cast<float>(curr_rc.ch_r_y) - VT13_CH_VALUE_MID) *
                                INV_FULL_RANGE;
       output_data.gimbal.rol = 0.0f;
