@@ -11,10 +11,13 @@ depends:
 === END MANIFEST === */
 // clang-format on
 
+#include <chrono>
 #include <cstdint>
+#include <cstring>
 
 #include "CMD.hpp"
 #include "crc.hpp"
+#include "make_sync.hpp"
 #include "thread.hpp"
 #include "timebase.hpp"
 #include "uart.hpp"
@@ -259,7 +262,9 @@ class VT13
   VT13(LibXR::UART& uart, CMD& cmd,
        const Param& param = {.task_stack_depth_uart = 1536,
                              .thread_priority_uart = LibXR::Thread::Priority::HIGH})
-      : cmd_(&cmd), uart_(std::addressof(uart)), sem_(0), op_(sem_, 64)
+      : cmd_(&cmd),
+        uart_(std::addressof(uart)),
+        sync_read_(LibXR::MakeSync(uart_->Read, std::chrono::milliseconds{20}))
   {
     uart_->SetConfig({921600, LibXR::UART::Parity::NO_PARITY, 8, 1});
     thread_uart_.Create(this, ThreadVT13, "uart_vt13", param.task_stack_depth_uart,
@@ -285,66 +290,38 @@ class VT13
    */
   static void ThreadVT13(VT13* vt13)
   {
-    constexpr std::size_t RX_BUFFER_SIZE = 64;
-    uint8_t rx_buffer[RX_BUFFER_SIZE] = {0};
     uint8_t frame_buffer[VT13_FRAME_SIZE] = {0};
-    std::size_t frame_pos = 0;
     CMD::Data rc_data;
+    auto next_read = LibXR::RawData{frame_buffer, VT13_FRAME_SIZE};
 
     while (1)
     {
-      if (vt13->uart_->Read({rx_buffer, RX_BUFFER_SIZE}, vt13->op_) ==
-          LibXR::ErrorCode::OK)
+      if (vt13->sync_read_(next_read) == LibXR::ErrorCode::OK)
       {
-        for (std::size_t idx = 0; idx < RX_BUFFER_SIZE; ++idx)
+        if (vt13->ParseRC(frame_buffer, rc_data) == LibXR::ErrorCode::OK)
         {
-          uint8_t rx_byte = rx_buffer[idx];
-
-          /* 字节流状态机：先同步2字节帧头，再累积到完整21字节帧 */
-          if (frame_pos == 0)
-          {
-            if (rx_byte != VT13_FRAME_HEAD_0)
-            {
-              continue;
-            }
-            frame_buffer[frame_pos++] = rx_byte;
-          }
-          else if (frame_pos == 1)
-          {
-            if (rx_byte == VT13_FRAME_HEAD_1)
-            {
-              frame_buffer[frame_pos++] = rx_byte;
-            }
-            else
-            {
-              frame_pos = 0;
-              /* 若当前字节本身也是首字节，则直接作为下一帧起点继续对齐 */
-              if (rx_byte == VT13_FRAME_HEAD_0)
-              {
-                frame_buffer[frame_pos++] = rx_byte;
-              }
-            }
-          }
-          else
-          {
-            frame_buffer[frame_pos++] = rx_byte;
-            if (frame_pos < VT13_FRAME_SIZE)
-            {
-              continue;
-            }
-
-            frame_pos = 0;
-            if (vt13->ParseRC(frame_buffer, rc_data) == LibXR::ErrorCode::OK)
-            {
-              /* 仅在完整且通过校验的帧上更新时间戳并下发控制数据 */
-              vt13->last_time_ = LibXR::Timebase::GetMilliseconds();
-              vt13->cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_VT13, rc_data);
-            }
-          }
+          /* 仅在完整且通过校验的帧上更新时间戳并下发控制数据 */
+          vt13->last_time_ = LibXR::Timebase::GetMilliseconds();
+          vt13->cmd_->FeedRC(CMD::RCInputSource::RC_INPUT_VT13, rc_data);
+          next_read = LibXR::RawData{frame_buffer, VT13_FRAME_SIZE};
+        }
+        else
+        {
+          std::memmove(frame_buffer, frame_buffer + 1, VT13_FRAME_SIZE - 1);
+          next_read = LibXR::RawData{&frame_buffer[VT13_FRAME_SIZE - 1], 1};
         }
       }
+      else
+      {
+        while (vt13->sync_read_.WithTimeout(
+                   std::chrono::milliseconds{0},
+                   LibXR::RawData{frame_buffer, 1}) == LibXR::ErrorCode::OK)
+        {
+        }
+        std::memset(frame_buffer, 0, VT13_FRAME_SIZE);
+        next_read = LibXR::RawData{frame_buffer, VT13_FRAME_SIZE};
+      }
       vt13->CheckoutOffline();
-      LibXR::Thread::Sleep(2);
     }
   }
 
@@ -716,8 +693,7 @@ class VT13
   LibXR::UART* uart_;                       /* UART接口指针 */
   LibXR::Event vt13_event_;                 /* 事件处理器 */
   LibXR::Thread thread_uart_;               /* UART线程 */
-  LibXR::Semaphore sem_;                    /* 读操作信号量 */
-  LibXR::ReadOperation op_;                 /* 读操作（阻塞型） */
+  LibXR::SyncTimed<&LibXR::UART::Read> sync_read_; /* 同步读（20ms 超时） */
   LibXR::MillisecondTimestamp last_time_{}; /* 上次接收时间 */
 
   /**
